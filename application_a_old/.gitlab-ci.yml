@@ -1,0 +1,116 @@
+stages:
+  - check and prep
+  - code build
+  - code test
+  - code scan
+  - code scan report
+  - image build
+  - image scan
+  - publish
+  - deploy dev
+  - deploy qa
+
+
+default:
+  image: maven:latest
+
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=.m2/repository"
+
+cache:
+  paths:
+    - .m2/repository
+
+maven validate:
+  stage: check and prep
+  script:
+    - mvn $MAVEN_OPTS validate -Dcheckstyle.skip
+    - VERSION=$(mvn $MAVEN_OPTS help:evaluate -Dexpression=project.version -q -DforceStdout)
+    - if [ "$CI_COMMIT_REF_PROTECTED" == "true" ]; then echo "no change to $VERSION"; else VERSION="${VERSION}-SNAPSHOT"; fi
+    - echo "VERSION=${VERSION}" >> build.env
+  artifacts:
+    reports:
+      dotenv: build.env
+
+
+maven compile:
+  stage: code build
+  script:
+    - mvn $MAVEN_OPTS compile -DskipTests -Dcheckstyle.skip
+    - mvn $MAVEN_OPTS versions:set -DnewVersion=${VERSION} 
+  needs:
+    - maven validate
+  artifacts:
+    expire_in: 8 hours
+    paths:
+      - target/classes/*
+
+
+maven test:
+  stage: code test 
+  script:
+    - mvn $MAVEN_OPTS test -Dcheckstyle.skip
+    - mvn $MAVEN_OPTS jacoco:prepare-agent -Dcheckstyle.skip
+    - mvn $MAVEN_OPTS jacoco:report -Dcheckstyle.skip
+  artifacts:
+    expire_in: 8 hours
+    paths:
+      - target/site/jacoco/*.*
+
+
+maven package:
+  stage: code test
+  needs:
+    - maven validate
+    - maven test
+  script:
+    - mvn $MAVEN_OPTS package -DskipTests -Dcheckstyle.skip
+  artifacts:
+    expire_in: 8 hours
+    paths:
+      - target/*.war  
+
+
+maven build image:
+  stage: image build
+  needs:
+    - maven package
+    - maven validate
+  script:
+    - mvn $MAVEN_OPTS compile com.google.cloud.tools:jib-maven-plugin:3.3.1:buildTar -Dimage=petclinicimage -Dcheckstyle.skip
+    - ls -l
+  artifacts:
+    expire_in: 8 hours
+    paths:
+      - target/*
+    
+
+validate image:
+  stage: image build
+  image: docker:cli
+  services: 
+    - docker:dind
+  needs:
+    - maven build image
+    - maven validate
+  script:
+    - cd target
+    - docker load < jib-image.tar 
+    - IMG_ID=$(docker images -q)
+    - cd ..
+    - mkdir containerImages && cd containerImages
+    - docker save $IMG_ID > petclinicimage-$VERSION
+  artifacts:
+    expire_in: 8 hours
+    paths:
+      - containerImages/*
+
+
+deploy:
+  stage: deploy dev
+  script:
+    - ls -lh containerImages
+    - echo "I am published to nexus"
+  needs:
+    - validate image  
+  

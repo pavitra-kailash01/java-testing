@@ -1,0 +1,21 @@
+===============================================================================
+===     Spring PetClinic sample application - Wildfly PostgreSQL Configuration     ===
+===============================================================================
+
+--------------------------------------------------------------------------------
+
+1) Comment h2 connections from application.properties here and add below lines for WildFly to provide the jndi:
+
+       spring.datasource.jndi-name=java:/jdbc/PostgresDS
+       spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+
+2) Create folder inside wildfly if not present. location: WILDFLY/modules/org/postgresql/main
+    Get postgresql-42.7.3.jar and module.xml, put inside the above folder
+
+3) Find WILDFLY/standalone/configuration/standalone.xml file and replace the file with standalone.xml present here
+
+4) Put the WAR file inside wildfly location: WILDFLY/standalone/deployments
+5) After making all the changes inside wildfly server, then stop and start the server again with below command.
+STOP: systemctl stop wildfly
+START: sudo ./standalone.sh -b 0.0.0.0 -bmanagement 0.0.0.0
+
